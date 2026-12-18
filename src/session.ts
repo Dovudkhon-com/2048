@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { move, newGame, outcome, type Direction, type Tile } from './game'
-import { key, load, changeMode, snapshot, unpack } from './save'
+import { key, load, changeMode, snapshot, unpack, refreshDaily } from './save'
 import { modes, blitzMs, type Mode } from './modes'
+import { dailyRandom, dayMs, utcDay, finishDaily } from './daily'
 import { useClock } from './clock'
 import { highestTile, localDay, moveCount, totals, trackMove } from './stats'
 
@@ -40,6 +41,7 @@ export function useSession(systemReduced: boolean, paused: boolean) {
   const reduced = save.reduce || systemReduced
   const boardResult = outcome(game, mode)
   const moves = moveCount(game)
+  const dailyDay = save.daily.day
   const { elapsed, read, resetClock } = useClock(
     save.tracking.elapsedMs,
     moves > 0 && !paused && !boardResult,
@@ -71,6 +73,36 @@ export function useSession(systemReduced: boolean, paused: boolean) {
     }
   }, [save, read])
 
+  useEffect(() => {
+    const url = new URL(location.href)
+    if (url.searchParams.get('mode') === 'daily') {
+      url.searchParams.delete('mode')
+      history.replaceState(history.state, '', url)
+    }
+  }, [])
+
+  useEffect(() => {
+    function checkDate() {
+      const today = utcDay()
+      if (document.hidden || today <= dailyDay) return
+      if (mode === 'daily') {
+        clearMotion()
+        resetClock()
+      }
+      setSave((s) => refreshDaily(s, today))
+    }
+    const alarm = window.setTimeout(checkDate, Math.max(0, (dailyDay + 1) * dayMs - Date.now()))
+    document.addEventListener('visibilitychange', checkDate)
+    window.addEventListener('pageshow', checkDate)
+    window.addEventListener('focus', checkDate)
+    return () => {
+      clearTimeout(alarm)
+      document.removeEventListener('visibilitychange', checkDate)
+      window.removeEventListener('pageshow', checkDate)
+      window.removeEventListener('focus', checkDate)
+    }
+  }, [dailyDay, mode])
+
   // Persist the result immediately, but show both parent tiles until they meet.
   useEffect(() => {
     if (!sliding) return
@@ -92,11 +124,12 @@ export function useSession(systemReduced: boolean, paused: boolean) {
     }
     const frame = requestAnimationFrame(() => {
       const time = read()
-      if (time >= limit) {
+      if (time >= limit || (mode === 'daily' && dailyDay !== utcDay())) {
         setQueue([])
         return
       }
-      const turn = move(game, queue[0], Math.random, mode)
+      const random = mode === 'daily' ? dailyRandom(dailyDay, moves + 2) : Math.random
+      const turn = move(game, queue[0], random, mode)
       setQueue((q) => q.slice(1))
       if (!turn) return
       if (reduced) {
@@ -108,6 +141,7 @@ export function useSession(systemReduced: boolean, paused: boolean) {
       const day = localDay()
       setSave((s) => ({
         ...s,
+        daily: mode === 'daily' && outcome(turn.game, mode) ? finishDaily(s.daily) : s.daily,
         tracking: trackMove(s.tracking, turn.game, time, day, mode),
         game: turn.game,
         previous: game,
@@ -116,7 +150,7 @@ export function useSession(systemReduced: boolean, paused: boolean) {
       }))
     })
     return () => cancelAnimationFrame(frame)
-  }, [sliding, game, queue, result, reduced, sound, read, mode, limit])
+  }, [sliding, game, queue, result, reduced, sound, read, mode, limit, dailyDay, moves])
 
   function enqueue(direction: Direction) {
     if (result) return
@@ -133,13 +167,14 @@ export function useSession(systemReduced: boolean, paused: boolean) {
 
   function selectMode(nextMode: Mode) {
     if (mode === nextMode) return
-    const next = changeMode(save, nextMode, read())
+    const next = changeMode(refreshDaily(save, utcDay()), nextMode, read())
     clearMotion()
     resetClock(next.tracking.elapsedMs)
     setSave(next)
   }
 
   function reset(undo: boolean) {
+    if (mode === 'daily') return
     if (undo && (!previous || mode === 'blitz')) return
     const next = undo && previous ? previous : newGame(Math.random, mode)
     clearMotion()
@@ -189,5 +224,5 @@ export function useSession(systemReduced: boolean, paused: boolean) {
     pause: () => setQueue([]),
     toggleMotion: () => setSave((s) => ({ ...s, reduce: !s.reduce })),
     keepPlaying: () => setSave((s) => ({ ...s, game: { ...s.game, continued: true } })),
-  }
+  } as const
 }

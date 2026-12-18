@@ -1,6 +1,7 @@
 import { newGame, type Game, type Tile } from './game'
 import { modes, modeIds, type Mode } from './modes'
-import { restoreTracking, type Tracking } from './stats'
+import { dailyRandom, restoreDaily, utcDay, type Daily } from './daily'
+import { restoreTracking, totals, type Tracking } from './stats'
 
 export const key = 'meadow-2048-v1'
 
@@ -30,6 +31,7 @@ type Run = {
 }
 
 export type Save = Run & {
+  daily: Daily
   mode: Mode
   parked: Partial<Record<Mode, Run>>
   sound: boolean
@@ -63,8 +65,8 @@ function validGame(game: Game, size: number) {
   )
 }
 
-function fresh(mode: Mode): Run {
-  const game = newGame(Math.random, mode)
+function fresh(mode: Mode, day = utcDay()): Run {
+  const game = newGame(mode === 'daily' ? dailyRandom(day) : Math.random, mode)
   return { game, previous: null, history: [], tracking: restoreTracking(undefined, game), best: 0 }
 }
 
@@ -88,7 +90,7 @@ function restoreRun(data: Run, mode: Mode): Run | null {
         : []
     return {
       game,
-      previous: mode === 'blitz' ? null : previous,
+      previous: mode === 'blitz' || mode === 'daily' ? null : previous,
       best,
       history,
       tracking: restoreTracking(tracking, game),
@@ -98,7 +100,31 @@ function restoreRun(data: Run, mode: Mode): Run | null {
   }
 }
 
-export function load(): Save {
+// Archive yesterday once, even when Daily is parked behind another game.
+export function refreshDaily(save: Save, today: number): Save {
+  const { daily } = save
+  if (today <= daily.day) return save
+  const updated = {
+    ...save,
+    daily: { ...daily, day: today, streak: daily.lastFinished === today - 1 ? daily.streak : 0 },
+  }
+  const old = save.mode === 'daily' ? save : save.parked.daily
+  if (!old) return updated
+  const next = fresh('daily', today)
+  next.best = old.best
+  next.tracking = {
+    ...old.tracking,
+    archived: totals(old.tracking, old.game, 'daily'),
+    elapsedMs: 0,
+    wonAt: null,
+    timed: true,
+  }
+  return save.mode === 'daily'
+    ? { ...updated, ...next }
+    : { ...updated, parked: { ...save.parked, daily: next } }
+}
+
+function loadSave(): Save {
   try {
     const data: Save = JSON.parse(localStorage.getItem(key) ?? 'null')
     if (data && typeof data.sound === 'boolean' && typeof data.reduce === 'boolean') {
@@ -112,6 +138,7 @@ export function load(): Save {
         }
       }
       return {
+        daily: restoreDaily(data.daily, utcDay()),
         ...(restoreRun(data, mode) ?? fresh(mode)),
         mode,
         parked,
@@ -122,13 +149,28 @@ export function load(): Save {
   } catch {
     /* Storage can be unavailable or damaged. */
   }
-  return { ...fresh('classic'), mode: 'classic', parked: {}, sound: false, reduce: false }
+  return {
+    daily: restoreDaily(undefined, utcDay()),
+    ...fresh('classic'),
+    mode: 'classic',
+    parked: {},
+    sound: false,
+    reduce: false,
+  }
+}
+
+export function load(): Save {
+  const save = refreshDaily(loadSave(), utcDay())
+  if (new URLSearchParams(location.search).get('mode') === 'daily' && save.mode !== 'daily') {
+    return changeMode(save, 'daily', save.tracking.elapsedMs)
+  }
+  return save
 }
 
 export function changeMode(save: Save, mode: Mode, elapsedMs: number): Save {
   const { game, previous, history, best, tracking, sound, reduce } = save
   const parked = { ...save.parked }
-  const next = parked[mode] ?? fresh(mode)
+  const next = parked[mode] ?? fresh(mode, save.daily.day)
   delete parked[mode]
   // Activity and display preferences follow the player, not the board.
   parked[save.mode] = {
@@ -140,6 +182,7 @@ export function changeMode(save: Save, mode: Mode, elapsedMs: number): Save {
   }
   return {
     ...next,
+    daily: save.daily,
     mode,
     parked,
     sound,
