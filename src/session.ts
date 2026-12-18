@@ -1,82 +1,11 @@
 import { useEffect, useState } from 'react'
-import { move, newGame, outcome, type Game, type Direction, type Tile } from './game'
-
+import { move, newGame, outcome, type Direction, type Tile } from './game'
+import { key, load, changeMode, snapshot, unpack } from './save'
+import { modes, blitzMs, type Mode } from './modes'
 import { useClock } from './clock'
-import {
-  highestTile,
-  localDay,
-  moveCount,
-  restoreTracking,
-  totals,
-  trackMove,
-  type Tracking,
-} from './stats'
+import { highestTile, localDay, moveCount, totals, trackMove } from './stats'
 
-type Save = {
-  tracking: Tracking
-  game: Game
-  previous: Game | null
-  best: number
-  sound: boolean
-  reduce: boolean
-}
-
-const key = 'meadow-2048-v1'
 export const slideMs = 105
-
-function validGame(game: Game) {
-  const { tiles, nextId, score } = game
-  return (
-    Number.isSafeInteger(score) &&
-    score >= 0 &&
-    Number.isSafeInteger(nextId) &&
-    typeof game.continued === 'boolean' &&
-    Array.isArray(tiles) &&
-    tiles.length >= 2 &&
-    tiles.length <= 16 &&
-    new Set(tiles.map((t) => t.pos)).size === tiles.length &&
-    new Set(tiles.map((t) => t.id)).size === tiles.length &&
-    tiles.every(
-      (t) =>
-        Number.isInteger(t.pos) &&
-        t.pos >= 0 &&
-        t.pos < 16 &&
-        Number.isInteger(t.id) &&
-        t.id > 0 &&
-        t.id < nextId &&
-        Number.isSafeInteger(t.value) &&
-        t.value >= 2 &&
-        Number.isInteger(Math.log2(t.value)),
-    )
-  )
-}
-
-function load(): Save {
-  try {
-    const data: Save = JSON.parse(localStorage.getItem(key) ?? 'null')
-    if (
-      data &&
-      validGame(data.game) &&
-      (data.previous === null || validGame(data.previous)) &&
-      Number.isSafeInteger(data.best) &&
-      data.best >= data.game.score &&
-      typeof data.reduce === 'boolean' &&
-      typeof data.sound === 'boolean'
-    )
-      return { ...data, tracking: restoreTracking(data.tracking, data.game) }
-  } catch {
-    /* Start fresh if storage is unavailable or damaged. */
-  }
-  const game = newGame()
-  return {
-    game,
-    tracking: restoreTracking(undefined, game),
-    previous: null,
-    best: 0,
-    reduce: false,
-    sound: false,
-  }
-}
 
 let audio: AudioContext | undefined
 function enableAudio() {
@@ -105,14 +34,18 @@ export function useSession(systemReduced: boolean, paused: boolean) {
   const [sliding, setSliding] = useState<Tile[] | null>(null)
   const [queue, setQueue] = useState<Direction[]>([])
   const [points, setPoints] = useState(0)
-  const { game, previous, sound } = save
+  const { game, previous, sound, mode } = save
+  const { target } = modes[mode]
+  const limit = mode === 'blitz' ? blitzMs : Infinity
   const reduced = save.reduce || systemReduced
-  const result = outcome(game)
+  const boardResult = outcome(game, mode)
   const moves = moveCount(game)
   const { elapsed, read, resetClock } = useClock(
     save.tracking.elapsedMs,
-    moves > 0 && !paused && !result,
+    moves > 0 && !paused && !boardResult,
+    limit,
   )
+  const result = elapsed >= limit ? 'timeout' : boardResult
 
   useEffect(() => {
     let lastWritten: string | undefined
@@ -158,7 +91,12 @@ export function useSession(systemReduced: boolean, paused: boolean) {
       return
     }
     const frame = requestAnimationFrame(() => {
-      const turn = move(game, queue[0])
+      const time = read()
+      if (time >= limit) {
+        setQueue([])
+        return
+      }
+      const turn = move(game, queue[0], Math.random, mode)
       setQueue((q) => q.slice(1))
       if (!turn) return
       if (reduced) {
@@ -167,18 +105,18 @@ export function useSession(systemReduced: boolean, paused: boolean) {
         setPoints(turn.gain)
         setSliding(turn.sliding)
       }
-      const time = read()
       const day = localDay()
       setSave((s) => ({
         ...s,
-        tracking: trackMove(s.tracking, turn.game, time, day),
+        tracking: trackMove(s.tracking, turn.game, time, day, mode),
         game: turn.game,
         previous: game,
+        history: mode === 'zen' && s.previous ? [...s.history, snapshot(s.previous)] : s.history,
         best: Math.max(s.best, turn.game.score),
       }))
     })
     return () => cancelAnimationFrame(frame)
-  }, [sliding, game, queue, result, reduced, sound, read])
+  }, [sliding, game, queue, result, reduced, sound, read, mode, limit])
 
   function enqueue(direction: Direction) {
     if (result) return
@@ -186,23 +124,36 @@ export function useSession(systemReduced: boolean, paused: boolean) {
     setQueue((q) => [...q, direction])
   }
 
-  function reset(undo: boolean) {
-    if (undo && !previous) return
-    const next = undo && previous ? previous : newGame()
+  function clearMotion() {
     setQueue([])
     setSliding(null)
     setRound((n) => n + 1)
     setPoints(0)
+  }
+
+  function selectMode(nextMode: Mode) {
+    if (mode === nextMode) return
+    const next = changeMode(save, nextMode, read())
+    clearMotion()
+    resetClock(next.tracking.elapsedMs)
+    setSave(next)
+  }
+
+  function reset(undo: boolean) {
+    if (undo && (!previous || mode === 'blitz')) return
+    const next = undo && previous ? previous : newGame(Math.random, mode)
+    clearMotion()
     if (!moveCount(next)) resetClock()
     setSave((s) => ({
       ...s,
       game: next,
-      previous: null,
+      previous: undo && s.history.length ? unpack(s.history[s.history.length - 1]) : null,
+      history: undo ? s.history.slice(0, -1) : [],
       tracking: undo
-        ? { ...s.tracking, wonAt: highestTile(next) >= 2048 ? s.tracking.wonAt : null }
+        ? { ...s.tracking, wonAt: target && highestTile(next) >= target ? s.tracking.wonAt : null }
         : {
             ...s.tracking,
-            archived: totals(s.tracking, s.game),
+            archived: totals(s.tracking, s.game, mode),
             elapsedMs: 0,
             wonAt: null,
             timed: true,
@@ -221,6 +172,7 @@ export function useSession(systemReduced: boolean, paused: boolean) {
   return {
     ...save,
     moves,
+    selectMode,
     elapsed,
     toggleCounters: () =>
       setSave((s) => ({

@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // The timeout only refreshes the display. Sample the monotonic clock for
 // moves and saves so throttled ticks never determine a player's time.
-export function useClock(initialMs: number, running: boolean) {
+export function useClock(initialMs: number, running: boolean, limit = Infinity) {
   const base = useRef(initialMs)
   const since = useRef<number | null>(null)
   const [elapsed, setElapsed] = useState(initialMs)
   const read = useCallback(
     () =>
-      Math.floor(base.current + (since.current === null ? 0 : performance.now() - since.current)),
-    [],
+      Math.min(
+        limit,
+        Math.floor(base.current + (since.current === null ? 0 : performance.now() - since.current)),
+      ),
+    [limit],
   )
 
   useEffect(() => {
@@ -24,6 +27,7 @@ export function useClock(initialMs: number, running: boolean) {
     function tick() {
       const now = read()
       setElapsed(now)
+      if (now >= limit) return
       timer = window.setTimeout(tick, 1000 - (now % 1000))
     }
     function sync() {
@@ -42,12 +46,12 @@ export function useClock(initialMs: number, running: boolean) {
       window.removeEventListener('pagehide', pause)
       window.removeEventListener('pageshow', sync)
     }
-  }, [running, read])
+  }, [running, read, limit])
 
-  function resetClock() {
-    base.current = 0
+  function resetClock(ms = 0) {
+    base.current = ms
     since.current = null
-    setElapsed(0)
+    setElapsed(ms)
   }
   return { elapsed, read, resetClock }
 }
