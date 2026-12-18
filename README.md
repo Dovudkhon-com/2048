@@ -1,6 +1,6 @@
-# 2048 · Meadow
+# 2048
 
-A single-player, browser-based number puzzle built with React, TypeScript, Vite and Motion. The illustrated landscape and fonts load locally. No account, backend or API key is needed.
+A single-player, browser-based number puzzle built with React, TypeScript, Vite and Motion. The Space Grotesk font is bundled locally. No account, backend or API key is needed.
 
 ## Play
 

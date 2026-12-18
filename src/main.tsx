@@ -2,22 +2,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { motion, useReducedMotion } from 'motion/react'
 import {
-  ArrowDown,
-  ArrowLeft,
   ArrowRight,
-  ArrowUp,
   CircleHelp,
-  RotateCw,
+  Plus,
   Settings,
-  Star,
   Trophy,
   Undo2,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react'
-import '@fontsource-variable/plus-jakarta-sans'
-import '@fontsource-variable/fredoka'
+import '@fontsource-variable/space-grotesk'
 import { slideMs, useSession } from './session'
 import type { Direction } from './game'
 import './style.css'
@@ -64,7 +59,7 @@ function Board({ session }: { session: Session }) {
         {Array.from({ length: 16 }, (_, i) => (
           <div className="cell" key={i} />
         ))}
-        {tiles.map(({ id, pos, value }, i) => {
+        {tiles.map(({ id, pos, value }) => {
           const merge = !!previous && id >= previous.nextId && id !== game.nextId - 1
           return (
             <motion.div
@@ -76,16 +71,27 @@ function Board({ session }: { session: Session }) {
             >
               <motion.div
                 className="tile"
+                data-digits={String(value).length}
                 data-value={value}
+                data-color={value}
                 data-pos={pos}
                 aria-label={`Row ${Math.floor(pos / 4) + 1}, column ${(pos % 4) + 1}, ${value}`}
-                initial={reduced ? false : { scale: merge ? 1 : 0.15 }}
-                animate={{ scale: merge && !reduced ? [1, 1.12, 1] : 1 }}
-                transition={{
-                  duration: reduced ? 0 : merge ? 0.16 : 0.14,
-                  ease: 'easeOut',
-                  delay: !reduced && !previous && tiles.length === 2 ? i * 0.1 : 0,
-                }}
+                initial={
+                  reduced
+                    ? false
+                    : merge
+                      ? { scale: 1, filter: 'brightness(1)' }
+                      : { scale: 0.9, opacity: 0 }
+                }
+                animate={
+                  merge && !reduced
+                    ? {
+                        scale: [1, 1.04, 1],
+                        filter: ['brightness(1)', 'brightness(1.1)', 'brightness(1)'],
+                      }
+                    : { scale: 1, opacity: 1 }
+                }
+                transition={{ duration: reduced ? 0 : merge ? 0.11 : 0.1, ease: 'easeOut' }}
               >
                 {value}
               </motion.div>
@@ -137,34 +143,22 @@ function Modal({
   )
 }
 
-function Confetti() {
+function Score({ label, value }: { label: string; value: number }) {
+  const size = value >= 1000000 ? 'long' : value >= 10000 ? 'compact' : ''
   return (
-    <div className="confetti" aria-hidden="true">
-      {Array.from({ length: 36 }, (_, i) => (
-        <motion.i
-          key={i}
-          style={{
-            left: ((i * 37) % 100) + '%',
-            backgroundColor: ['#eb8551', '#ffca48', '#a8b575'][i % 3],
-          }}
-          initial={{ y: -20, rotate: 0 }}
-          animate={{ y: 365, rotate: i * 52, opacity: [1, 1, 0] }}
-          transition={{ duration: 1.2, delay: (i % 7) * 0.05, ease: 'easeIn' }}
-        />
-      ))}
+    <div>
+      <span>{label}</span>
+      <strong className={size} aria-live={label === 'Score' ? 'polite' : 'off'}>
+        <span key={value}>{value.toLocaleString()}</span>
+      </strong>
     </div>
   )
-}
-
-function scoreSize(value: number) {
-  return value >= 1000000 ? 'long' : value >= 10000 ? 'compact' : ''
 }
 
 function App() {
   const systemReduced = !!useReducedMotion()
   const session = useSession(systemReduced)
-  const { previous, game, best, gain, result, reduced, sound, toggleSound, reset, enqueue } =
-    session
+  const { previous, game, best, result, reduced, sound, toggleSound, reset, enqueue } = session
   const [panel, setPanel] = useState<'settings' | 'help' | 'restart' | null>(null)
   const close = () => setPanel(null)
   const restart = () => {
@@ -187,8 +181,36 @@ function App() {
 
   return (
     <div className={reduced ? 'app reduced' : 'app'}>
-      <div className="scenery" aria-hidden="true" />
       <main>
+        <div className="brand">
+          <h1>2048</h1>
+          <div className="spectrum" aria-hidden="true">
+            {Array.from({ length: 11 }, (_, i) => (
+              <i key={i} data-color={2 ** (i + 1)} />
+            ))}
+          </div>
+        </div>
+        <div className="scores">
+          <Score label="Score" value={game.score} />
+          <Score label="Best" value={best} />
+        </div>
+        <Board session={session} key={session.round} />
+        <div className="actions">
+          <button disabled={!previous} onClick={() => reset(true)}>
+            <Undo2 />
+            Undo
+          </button>
+          <button
+            className="primary"
+            onClick={() => {
+              session.pause()
+              setPanel('restart')
+            }}
+          >
+            <Plus />
+            New Game
+          </button>
+        </div>
         <div className="tools">
           <button aria-label={sound ? 'Mute sound' : 'Enable sound'} onClick={toggleSound}>
             {sound ? <Volume2 /> : <VolumeX />}
@@ -212,55 +234,13 @@ function App() {
             <Settings />
           </button>
         </div>
-        <h1>2048</h1>
-        <div className="scores">
-          <div>
-            <Star aria-hidden="true" />
-            <span>Score</span>
-            <strong className={scoreSize(game.score)} aria-live="polite">
-              {game.score.toLocaleString()}
-            </strong>
-            {gain > 0 && !reduced && <b key={game.score}>+{gain}</b>}
-          </div>
-          <div>
-            <Trophy aria-hidden="true" />
-            <span>Best</span>
-            <strong className={scoreSize(best)}>{best.toLocaleString()}</strong>
-          </div>
-        </div>
-        <Board session={session} key={session.round} />
-        <div className="actions">
-          <button disabled={!previous} onClick={() => reset(true)}>
-            <Undo2 />
-            Undo
-          </button>
-          <button
-            className="primary"
-            onClick={() => {
-              session.pause()
-              setPanel('restart')
-            }}
-          >
-            <RotateCw />
-            New Game
-          </button>
-        </div>
-        <div className="instructions">
-          <span aria-label="Arrow keys" className="keycaps">
-            {[ArrowLeft, ArrowUp, ArrowDown, ArrowRight].map((Icon, i) => (
-              <kbd key={i}>
-                <Icon />
-              </kbd>
-            ))}
-          </span>
-          or swipe to move
-        </div>
       </main>
       {panel === 'help' && (
         <Modal title="How to play" close={close}>
           <p>Swipe, drag, or press the arrow keys or WASD to slide all tiles in one direction.</p>
           <div className="example">
-            <span>2</span> + <span>2</span> <ArrowRight /> <span>4</span>
+            <span data-color="2">2</span> + <span data-color="2">2</span> <ArrowRight />{' '}
+            <span data-color="4">4</span>
           </div>
           <p>
             Matching tiles merge once per move. Each move adds a new 2 or 4. Reach{' '}
@@ -303,7 +283,6 @@ function App() {
       )}
       {!panel && result === 'win' && (
         <Modal title="You reached 2048!">
-          {!reduced && <Confetti />}
           <Trophy className="prize" />
           <p>Score · {game.score.toLocaleString()}</p>
           <button className="primary" onClick={session.keepPlaying}>

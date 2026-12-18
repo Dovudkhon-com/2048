@@ -10,7 +10,7 @@ type Save = {
 }
 
 const key = 'meadow-2048-v1'
-export const slideMs = 120
+export const slideMs = 105
 
 function validGame(game: Game) {
   const { tiles, nextId, score } = game
@@ -120,8 +120,12 @@ export function useSession(systemReduced: boolean) {
       const turn = move(game, queue[0])
       setQueue((q) => q.slice(1))
       if (!turn) return
-      setPoints(turn.gain)
-      setSliding(turn.sliding)
+      if (reduced) {
+        if (sound && turn.gain) chime(turn.gain)
+      } else {
+        setPoints(turn.gain)
+        setSliding(turn.sliding)
+      }
       setSave((s) => ({
         ...s,
         game: turn.game,
@@ -130,7 +134,7 @@ export function useSession(systemReduced: boolean) {
       }))
     })
     return () => cancelAnimationFrame(frame)
-  }, [sliding, game, queue, result])
+  }, [sliding, game, queue, result, reduced, sound])
 
   function enqueue(direction: Direction) {
     if (result) return
@@ -165,7 +169,6 @@ export function useSession(systemReduced: boolean) {
     reduced,
     sliding,
     result: sliding ? null : result,
-    gain: sliding ? 0 : points,
     pause: () => setQueue([]),
     toggleMotion: () => setSave((s) => ({ ...s, reduce: !s.reduce })),
     keepPlaying: () => setSave((s) => ({ ...s, game: { ...s.game, continued: true } })),

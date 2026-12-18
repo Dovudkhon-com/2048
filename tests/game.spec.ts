@@ -145,3 +145,68 @@ test('board and controls fit both orientations', async ({ page }) => {
     await expect(page.locator('.board')).toBeInViewport({ ratio: 1 })
   }
 })
+
+test('restores a pre-redesign save including undo, best score and preferences', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.waitForSelector('.tile')
+  await page.evaluate((key) => {
+    const previous = {
+      tiles: [
+        { id: 1, pos: 0, value: 2 },
+        { id: 2, pos: 2, value: 2 },
+      ],
+      nextId: 3,
+      score: 0,
+      continued: false,
+    }
+    const game = {
+      tiles: [
+        { id: 3, pos: 0, value: 4 },
+        { id: 4, pos: 7, value: 2 },
+      ],
+      nextId: 5,
+      score: 4,
+      continued: false,
+    }
+    localStorage.setItem(
+      key,
+      JSON.stringify({ game, previous, best: 1234567, reduce: true, sound: true }),
+    )
+  }, key)
+  await page.reload()
+  await expect(page.locator('.app')).toHaveClass(/reduced/)
+  await expect(page.getByLabel('Mute sound')).toBeVisible()
+  await expect(page.locator('.tile[data-pos="0"]')).toHaveText('4')
+  await expect(page.locator('.scores strong').first()).toHaveText('4')
+  await page.getByText('Undo').click()
+  await expect(page.locator('.tile[data-pos="2"]')).toHaveText('2')
+  await expect(page.locator('.scores strong').first()).toHaveText('0')
+  await expect(page.locator('.scores strong').last()).toHaveText((1234567).toLocaleString())
+})
+
+test('uses a side panel on desktop and a compact header on phones', async ({ page }) => {
+  await page.goto('/')
+  await page.waitForSelector('.tile')
+  await page.evaluate(() => document.fonts.ready)
+  for (const [width, height] of [
+    [1280, 800],
+    [844, 390],
+    [375, 667],
+    [768, 1024],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const board = (await page.locator('.board').boundingBox())!
+    const scores = (await page.locator('.scores').boundingBox())!
+    const actions = (await page.locator('.actions').boundingBox())!
+    if (width > height) {
+      expect(scores.x + scores.width).toBeLessThan(board.x)
+      expect(actions.x + actions.width).toBeLessThan(board.x)
+    } else {
+      expect(scores.y + scores.height).toBeLessThan(board.y)
+      expect(actions.y).toBeGreaterThan(board.y + board.height)
+    }
+    expect(Math.abs(board.width - board.height)).toBeLessThan(1)
+  }
+})
