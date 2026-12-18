@@ -1,3 +1,5 @@
+import { milestones, type Milestones } from './achievements'
+import { themeNames, type Theme } from './palette'
 import { newGame, type Game, type Tile } from './game'
 import { modes, modeIds, type Mode } from './modes'
 import { dailyRandom, restoreDaily, utcDay, type Daily } from './daily'
@@ -31,6 +33,8 @@ type Run = {
 }
 
 export type Save = Run & {
+  milestones: Milestones
+  theme: Theme
   daily: Daily
   mode: Mode
   parked: Partial<Record<Mode, Run>>
@@ -137,7 +141,8 @@ function loadSave(): Save {
           if (run) parked[id] = run
         }
       }
-      return {
+      const restored = {
+        theme: themeNames.includes(data.theme) ? data.theme : themeNames[0],
         daily: restoreDaily(data.daily, utcDay()),
         ...(restoreRun(data, mode) ?? fresh(mode)),
         mode,
@@ -145,18 +150,21 @@ function loadSave(): Save {
         sound: data.sound,
         reduce: data.reduce,
       }
+      return { ...restored, milestones: milestones(restored, data.milestones) }
     }
   } catch {
     /* Storage can be unavailable or damaged. */
   }
-  return {
+  const initial = {
+    theme: themeNames[0],
     daily: restoreDaily(undefined, utcDay()),
     ...fresh('classic'),
-    mode: 'classic',
+    mode: 'classic' as const,
     parked: {},
     sound: false,
     reduce: false,
   }
+  return { ...initial, milestones: milestones(initial) }
 }
 
 export function load(): Save {
@@ -183,6 +191,8 @@ export function changeMode(save: Save, mode: Mode, elapsedMs: number): Save {
   return {
     ...next,
     daily: save.daily,
+    theme: save.theme,
+    milestones: save.milestones,
     mode,
     parked,
     sound,
