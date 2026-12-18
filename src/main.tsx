@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { motion, useReducedMotion } from 'motion/react'
 import {
@@ -32,7 +32,10 @@ import { Statistics } from './Statistics'
 import { modes, modeIds, blitzMs } from './modes'
 import { dateLabel } from './daily'
 import { ShareResult } from './ShareResult'
-import { tileColor } from './palette'
+import { tileColor, applyTheme } from './palette'
+import { Achievements, BadgeNotice } from './BadgeCollection'
+import { ThemePicker, FinishTiles } from './Personalize'
+import { Install, useInstall } from './Install'
 import './style.css'
 
 const modeIcons = { classic: Grid2X2, daily: CalendarDays, mini: Grid3X3, zen: Leaf, blitz: Zap }
@@ -95,7 +98,7 @@ function Board({ session }: { session: Session }) {
                 className="tile"
                 data-digits={String(value).length}
                 data-value={value}
-                style={{ backgroundColor: tileColor(value) }}
+                style={{ backgroundColor: tileColor(value, session.theme) }}
                 data-pos={pos}
                 aria-label={`Row ${Math.floor(pos / size) + 1}, column ${(pos % size) + 1}, ${value}`}
                 initial={
@@ -180,10 +183,12 @@ function Score({ label, value }: { label: string; value: number }) {
 function App() {
   const systemReduced = !!useReducedMotion()
   const [panel, setPanel] = useState<
-    'settings' | 'help' | 'restart' | 'stats' | 'modes' | 'share' | null
+    'settings' | 'help' | 'restart' | 'stats' | 'modes' | 'share' | 'achievements' | null
   >(null)
   const session = useSession(systemReduced, !!panel)
-  const { mode } = session
+  const { mode, theme } = session
+  const installation = useInstall()
+  useLayoutEffect(() => applyTheme(theme), [theme])
   const { name, size, target } = modes[mode]
   const steps = Math.log2(target ?? 2048)
   const blitz = mode === 'blitz'
@@ -218,6 +223,17 @@ function App() {
       </b>
     </div>
   )
+  const openAchievements = () => {
+    session.pause()
+    setPanel('achievements')
+  }
+  const viewBadges = (
+    <button className="view-badges" onClick={openAchievements}>
+      <Trophy />
+      View achievements
+    </button>
+  )
+  const finish = <FinishTiles theme={theme} highest={highest} />
   const summary = session.tracking.showCounters && (
     <small>
       {session.moves.toLocaleString()} {session.moves === 1 ? 'move' : 'moves'} ·{' '}
@@ -261,7 +277,7 @@ function App() {
             {Array.from({ length: steps }, (_, i) => (
               <i
                 key={i}
-                style={{ backgroundColor: tileColor(2 ** (i + 1)) }}
+                style={{ backgroundColor: tileColor(2 ** (i + 1), theme) }}
                 className={2 ** (i + 1) <= highest ? 'reached' : ''}
               />
             ))}
@@ -346,6 +362,9 @@ function App() {
           >
             <ChartNoAxesColumn />
           </button>
+          <button aria-label="Achievements" title="Achievements" onClick={openAchievements}>
+            <Trophy />
+          </button>
           <button
             aria-label="How to play"
             onClick={() => {
@@ -366,6 +385,12 @@ function App() {
           </button>
         </div>
       </main>
+      <BadgeNotice stats={session.milestones} hidden={!!panel || !!result} />
+      {panel === 'achievements' && (
+        <Modal title="Achievements" close={close}>
+          <Achievements stats={session.milestones} />
+        </Modal>
+      )}
       {panel === 'share' && (
         <Modal title="Share result" close={close}>
           <ShareResult data={session} />
@@ -418,9 +443,9 @@ function App() {
         <Modal title="How to play" close={close}>
           <p>Swipe, drag, or press the arrow keys or WASD to slide all tiles in one direction.</p>
           <div className="example">
-            <span style={{ backgroundColor: tileColor(2) }}>2</span> +{' '}
-            <span style={{ backgroundColor: tileColor(2) }}>2</span> <ArrowRight />{' '}
-            <span style={{ backgroundColor: tileColor(4) }}>4</span>
+            <span style={{ backgroundColor: tileColor(2, theme) }}>2</span> +{' '}
+            <span style={{ backgroundColor: tileColor(2, theme) }}>2</span> <ArrowRight />{' '}
+            <span style={{ backgroundColor: tileColor(4, theme) }}>4</span>
           </div>
           <p>Matching tiles merge once per move. Each valid move adds a 2 or 4.</p>
           <p>
@@ -442,6 +467,7 @@ function App() {
       )}
       {panel === 'settings' && (
         <Modal title="Settings" close={close}>
+          <ThemePicker selected={theme} onChange={session.setTheme} />
           <button role="switch" aria-checked={sound} onClick={toggleSound}>
             Merge sounds
             <i />
@@ -465,6 +491,7 @@ function App() {
           </button>
           {blitz && <small>The Blitz countdown is always visible.</small>}
           {systemReduced && <small>Motion is reduced by your device settings.</small>}
+          <Install {...installation} />
           <button className="primary" onClick={close}>
             Done
           </button>
@@ -481,11 +508,13 @@ function App() {
       )}
       {!panel && isDaily && result && (
         <Modal title={result === 'win' ? 'You reached 2048!' : 'Daily complete'}>
+          {finish}
           {dailyInfo}
           <p>
             Score · <strong>{game.score.toLocaleString()}</strong> · Top tile {highest}
           </p>
           {summary}
+          {viewBadges}
           <small>Next challenge at midnight UTC.</small>
           {shareButton}
           <button className="primary" onClick={openModes}>
@@ -496,9 +525,10 @@ function App() {
       )}
       {!panel && !isDaily && result === 'win' && (
         <Modal title={`You reached ${target}!`}>
-          <Trophy className="prize" />
+          {finish}
           <p>Score · {game.score.toLocaleString()}</p>
           {summary}
+          {viewBadges}
           <button className="primary" onClick={session.keepPlaying}>
             Keep playing
           </button>
@@ -509,11 +539,13 @@ function App() {
       )}
       {!panel && !isDaily && (result === 'loss' || result === 'timeout') && (
         <Modal title={result === 'timeout' ? 'Time’s up' : 'Game over'}>
+          {finish}
           <p>
             {result === 'loss' ? 'No moves left. ' : 'Blitz complete. '}You scored{' '}
             <strong>{game.score.toLocaleString()}</strong> points.
           </p>
           {summary}
+          {viewBadges}
           <button className="primary" onClick={restart}>
             Try again
           </button>

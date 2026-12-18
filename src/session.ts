@@ -1,3 +1,5 @@
+import { milestones } from './achievements'
+import type { Theme } from './palette'
 import { useEffect, useState } from 'react'
 import { move, newGame, outcome, type Direction, type Tile } from './game'
 import { key, load, changeMode, snapshot, unpack, refreshDaily } from './save'
@@ -139,15 +141,19 @@ export function useSession(systemReduced: boolean, paused: boolean) {
         setSliding(turn.sliding)
       }
       const day = localDay()
-      setSave((s) => ({
-        ...s,
-        daily: mode === 'daily' && outcome(turn.game, mode) ? finishDaily(s.daily) : s.daily,
-        tracking: trackMove(s.tracking, turn.game, time, day, mode),
-        game: turn.game,
-        previous: game,
-        history: mode === 'zen' && s.previous ? [...s.history, snapshot(s.previous)] : s.history,
-        best: Math.max(s.best, turn.game.score),
-      }))
+      setSave((s) => {
+        const next = {
+          ...s,
+          daily: mode === 'daily' && outcome(turn.game, mode) ? finishDaily(s.daily) : s.daily,
+          tracking: trackMove(s.tracking, turn.game, time, day, mode),
+          game: turn.game,
+          previous: game,
+          history: mode === 'zen' && s.previous ? [...s.history, snapshot(s.previous)] : s.history,
+          best: Math.max(s.best, turn.game.score),
+        }
+        next.milestones = milestones(next, s.milestones)
+        return next
+      })
     })
     return () => cancelAnimationFrame(frame)
   }, [sliding, game, queue, result, reduced, sound, read, mode, limit, dailyDay, moves])
@@ -209,6 +215,7 @@ export function useSession(systemReduced: boolean, paused: boolean) {
     moves,
     selectMode,
     elapsed,
+    setTheme: (theme: Theme) => setSave((s) => ({ ...s, theme })),
     toggleCounters: () =>
       setSave((s) => ({
         ...s,

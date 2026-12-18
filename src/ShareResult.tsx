@@ -4,9 +4,10 @@ import type { Game } from './game'
 import { modes, type Mode } from './modes'
 import { dateLabel, type Daily } from './daily'
 import { duration, highestTile, moveCount } from './stats'
-import { tileColor } from './palette'
+import { tileColor, themes, type Theme } from './palette'
 
 type Result = {
+  theme?: Theme
   game: Game
   mode: Mode
   elapsed: number
@@ -14,7 +15,7 @@ type Result = {
   result: 'win' | 'loss' | 'timeout' | null
 }
 
-export function scorecard({ game, mode, elapsed, daily, result }: Result) {
+export function scorecard({ theme = 'Grove', game, mode, elapsed, daily, result }: Result) {
   const { size, name } = modes[mode]
   const cells = Array<number>(size * size).fill(0)
   for (const tile of game.tiles) cells[tile.pos] = tile.value
@@ -42,17 +43,15 @@ export function scorecard({ game, mode, elapsed, daily, result }: Result) {
     ...(streak === null ? [] : [`Daily streak · ${streak} ${streak === 1 ? 'day' : 'days'}`]),
     url,
   ].join('\n')
-  return { title, status, cells, size, score, moves, time, highest, streak, text }
+  return { theme, title, status, cells, size, score, moves, time, highest, streak, text }
 }
 
 function draw(canvas: HTMLCanvasElement, card: ReturnType<typeof scorecard>) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return false
   const { title, status, cells, size, score, moves, time, highest, streak } = card
-  const ink = '#111210',
-    light = '#f2f1eb',
-    accent = '#d4ea79'
-  ctx.fillStyle = ink
+  const { canvas: background, ink, accent, cell } = themes[card.theme]
+  ctx.fillStyle = background
   ctx.fillRect(0, 0, 900, 1160)
   ctx.textBaseline = 'middle'
   function label(
@@ -60,7 +59,7 @@ function draw(canvas: HTMLCanvasElement, card: ReturnType<typeof scorecard>) {
     x: number,
     y: number,
     font: number,
-    color = light,
+    color = ink,
     align: CanvasTextAlign = 'left',
     maxWidth = 780,
   ) {
@@ -72,18 +71,27 @@ function draw(canvas: HTMLCanvasElement, card: ReturnType<typeof scorecard>) {
   }
   label('2048', 60, 86, 82)
   label(title, 840, 80, 38, accent, 'right')
-  label('Score   ' + score, 60, 184, 46, light, 'left', 530)
-  label(status, 840, 184, 32, light, 'right')
+  label('Score   ' + score, 60, 184, 46, ink, 'left', 530)
+  label(status, 840, 184, 32, ink, 'right')
   const step = 792 / size
   cells.forEach((v, i) => {
     const x = 60 + (i % size) * step,
       y = 242 + Math.floor(i / size) * step,
       side = step - 12
-    ctx.fillStyle = v ? tileColor(v) : '#292a26'
+    ctx.fillStyle = v ? tileColor(v, card.theme) : cell
     ctx.beginPath()
     ctx.roundRect(x, y, side, side, 16)
     ctx.fill()
-    if (v) label(String(v), x + side / 2, y + side / 2 + 3, side * 0.52, ink, 'center', side * 0.85)
+    if (v)
+      label(
+        String(v),
+        x + side / 2,
+        y + side / 2 + 3,
+        side * 0.52,
+        '#151419',
+        'center',
+        side * 0.85,
+      )
   })
   label(
     `Top tile ${highest}   ·   ${moves} ${moves === 1 ? 'move' : 'moves'}   ·   ${time}`,
@@ -92,7 +100,7 @@ function draw(canvas: HTMLCanvasElement, card: ReturnType<typeof scorecard>) {
     32,
   )
   label('2048.dovudkhon.com', 60, 1120, 28, accent)
-  if (streak !== null) label(`${streak}-day streak`, 840, 1120, 28, light, 'right')
+  if (streak !== null) label(`${streak}-day streak`, 840, 1120, 28, ink, 'right')
   return true
 }
 
