@@ -4,6 +4,9 @@ import { motion, useReducedMotion } from 'motion/react'
 import {
   ArrowRight,
   CircleHelp,
+  ChartNoAxesColumn,
+  Timer,
+  Move,
   Plus,
   Settings,
   Trophy,
@@ -15,6 +18,8 @@ import {
 import '@fontsource-variable/space-grotesk'
 import { slideMs, useSession } from './session'
 import type { Direction } from './game'
+import { duration, highestTile } from './stats'
+import { Statistics } from './Statistics'
 import './style.css'
 
 const keys: Record<string, Direction> = {
@@ -157,10 +162,16 @@ function Score({ label, value }: { label: string; value: number }) {
 
 function App() {
   const systemReduced = !!useReducedMotion()
-  const session = useSession(systemReduced)
+  const [panel, setPanel] = useState<'settings' | 'help' | 'restart' | 'stats' | null>(null)
+  const session = useSession(systemReduced, !!panel)
+  const highest = highestTile(session.game)
   const { previous, game, best, result, reduced, sound, toggleSound, reset, enqueue } = session
-  const [panel, setPanel] = useState<'settings' | 'help' | 'restart' | null>(null)
   const close = () => setPanel(null)
+  const summary = session.tracking.showCounters && (
+    <small>
+      {session.moves.toLocaleString()} moves · {duration(session.elapsed)}
+    </small>
+  )
   const restart = () => {
     reset(false)
     close()
@@ -184,9 +195,22 @@ function App() {
       <main>
         <div className="brand">
           <h1>2048</h1>
-          <div className="spectrum" aria-hidden="true">
+          <div
+            className="spectrum"
+            role="progressbar"
+            aria-label="Progress to 2048"
+            aria-valuemin={0}
+            aria-valuemax={11}
+            aria-valuenow={Math.min(11, Math.log2(highest))}
+            aria-valuetext={`Highest tile ${highest} of 2048`}
+            title={`Highest tile · ${highest}`}
+          >
             {Array.from({ length: 11 }, (_, i) => (
-              <i key={i} data-color={2 ** (i + 1)} />
+              <i
+                key={i}
+                data-color={2 ** (i + 1)}
+                className={2 ** (i + 1) <= highest ? 'reached' : ''}
+              />
             ))}
           </div>
         </div>
@@ -194,6 +218,18 @@ function App() {
           <Score label="Score" value={game.score} />
           <Score label="Best" value={best} />
         </div>
+        {session.tracking.showCounters && (
+          <div className="counters">
+            <span role="timer" aria-label="Elapsed time">
+              <Timer aria-hidden="true" />
+              {duration(session.elapsed)}
+            </span>
+            <span>
+              <Move aria-hidden="true" />
+              {session.moves.toLocaleString()} {session.moves === 1 ? 'move' : 'moves'}
+            </span>
+          </div>
+        )}
         <Board session={session} key={session.round} />
         <div className="actions">
           <button disabled={!previous} onClick={() => reset(true)}>
@@ -216,6 +252,16 @@ function App() {
             {sound ? <Volume2 /> : <VolumeX />}
           </button>
           <button
+            aria-label="Statistics"
+            title="Statistics"
+            onClick={() => {
+              session.pause()
+              setPanel('stats')
+            }}
+          >
+            <ChartNoAxesColumn />
+          </button>
+          <button
             aria-label="How to play"
             onClick={() => {
               session.pause()
@@ -235,6 +281,11 @@ function App() {
           </button>
         </div>
       </main>
+      {panel === 'stats' && (
+        <Modal title="Statistics" close={close}>
+          <Statistics game={game} tracking={session.tracking} best={best} />
+        </Modal>
+      )}
       {panel === 'help' && (
         <Modal title="How to play" close={close}>
           <p>Swipe, drag, or press the arrow keys or WASD to slide all tiles in one direction.</p>
@@ -246,6 +297,7 @@ function App() {
             Matching tiles merge once per move. Each move adds a new 2 or 4. Reach{' '}
             <strong>2048</strong> before you run out of moves!
           </p>
+          <p>The strip under the title lights up as you reach each tile from 2 to 2048.</p>
           <button className="primary" onClick={close}>
             Got it
           </button>
@@ -264,6 +316,14 @@ function App() {
             onClick={session.toggleMotion}
           >
             Reduce motion
+            <i />
+          </button>
+          <button
+            role="switch"
+            aria-checked={session.tracking.showCounters}
+            onClick={session.toggleCounters}
+          >
+            Time and moves
             <i />
           </button>
           {systemReduced && <small>Motion is reduced by your device settings.</small>}
@@ -285,6 +345,7 @@ function App() {
         <Modal title="You reached 2048!">
           <Trophy className="prize" />
           <p>Score · {game.score.toLocaleString()}</p>
+          {summary}
           <button className="primary" onClick={session.keepPlaying}>
             Keep playing
           </button>
@@ -296,6 +357,7 @@ function App() {
           <p>
             No moves left. You scored <strong>{game.score.toLocaleString()}</strong> points.
           </p>
+          {summary}
           <button className="primary" onClick={restart}>
             Try again
           </button>

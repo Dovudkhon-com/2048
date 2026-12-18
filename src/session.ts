@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react'
 import { move, newGame, outcome, type Game, type Direction, type Tile } from './game'
 
+import { useClock } from './clock'
+import {
+  highestTile,
+  localDay,
+  moveCount,
+  restoreTracking,
+  totals,
+  trackMove,
+  type Tracking,
+} from './stats'
+
 type Save = {
+  tracking: Tracking
   game: Game
   previous: Game | null
   best: number
@@ -51,11 +63,19 @@ function load(): Save {
       typeof data.reduce === 'boolean' &&
       typeof data.sound === 'boolean'
     )
-      return data
+      return { ...data, tracking: restoreTracking(data.tracking, data.game) }
   } catch {
     /* Start fresh if storage is unavailable or damaged. */
   }
-  return { game: newGame(), previous: null, best: 0, reduce: false, sound: false }
+  const game = newGame()
+  return {
+    game,
+    tracking: restoreTracking(undefined, game),
+    previous: null,
+    best: 0,
+    reduce: false,
+    sound: false,
+  }
 }
 
 let audio: AudioContext | undefined
@@ -79,7 +99,7 @@ function chime(points: number) {
   tone.stop(now + 0.21)
 }
 
-export function useSession(systemReduced: boolean) {
+export function useSession(systemReduced: boolean, paused: boolean) {
   const [save, setSave] = useState(load)
   const [round, setRound] = useState(0)
   const [sliding, setSliding] = useState<Tile[] | null>(null)
@@ -88,14 +108,35 @@ export function useSession(systemReduced: boolean) {
   const { game, previous, sound } = save
   const reduced = save.reduce || systemReduced
   const result = outcome(game)
+  const moves = moveCount(game)
+  const { elapsed, read, resetClock } = useClock(
+    save.tracking.elapsedMs,
+    moves > 0 && !paused && !result,
+  )
 
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(save))
-    } catch {
-      /* Play can continue in memory. */
+    let lastWritten: string | undefined
+    function persist() {
+      try {
+        // A timer checkpoint must never replace a newer board from another tab.
+        if (lastWritten && localStorage.getItem(key) !== lastWritten) return
+        lastWritten = JSON.stringify({ ...save, tracking: { ...save.tracking, elapsedMs: read() } })
+        localStorage.setItem(key, lastWritten)
+      } catch {
+        /* Play can continue in memory. */
+      }
     }
-  }, [save])
+    function onVisibility() {
+      if (document.hidden) persist()
+    }
+    persist()
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', persist)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', persist)
+    }
+  }, [save, read])
 
   // Persist the result immediately, but show both parent tiles until they meet.
   useEffect(() => {
@@ -126,15 +167,18 @@ export function useSession(systemReduced: boolean) {
         setPoints(turn.gain)
         setSliding(turn.sliding)
       }
+      const time = read()
+      const day = localDay()
       setSave((s) => ({
         ...s,
+        tracking: trackMove(s.tracking, turn.game, time, day),
         game: turn.game,
         previous: game,
         best: Math.max(s.best, turn.game.score),
       }))
     })
     return () => cancelAnimationFrame(frame)
-  }, [sliding, game, queue, result, reduced, sound])
+  }, [sliding, game, queue, result, reduced, sound, read])
 
   function enqueue(direction: Direction) {
     if (result) return
@@ -149,7 +193,21 @@ export function useSession(systemReduced: boolean) {
     setSliding(null)
     setRound((n) => n + 1)
     setPoints(0)
-    setSave((s) => ({ ...s, game: next, previous: null }))
+    if (!moveCount(next)) resetClock()
+    setSave((s) => ({
+      ...s,
+      game: next,
+      previous: null,
+      tracking: undo
+        ? { ...s.tracking, wonAt: highestTile(next) >= 2048 ? s.tracking.wonAt : null }
+        : {
+            ...s.tracking,
+            archived: totals(s.tracking, s.game),
+            elapsedMs: 0,
+            wonAt: null,
+            timed: true,
+          },
+    }))
   }
 
   function toggleSound() {
@@ -162,6 +220,13 @@ export function useSession(systemReduced: boolean) {
 
   return {
     ...save,
+    moves,
+    elapsed,
+    toggleCounters: () =>
+      setSave((s) => ({
+        ...s,
+        tracking: { ...s.tracking, showCounters: !s.tracking.showCounters },
+      })),
     round,
     enqueue,
     reset,
