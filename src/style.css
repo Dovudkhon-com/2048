@@ -36,13 +36,13 @@ main {
   width: calc(1.66 * var(--size));
   display: grid;
   grid-template-columns: 28% 60.24%;
-  grid-template-areas: 'brand board' 'scores board' 'actions board' 'tools board';
+  grid-template-areas: 'brand board' 'mode board' 'scores board' 'actions board' 'tools board';
   justify-content: space-between;
   align-items: center;
   user-select: none;
 }
 main:has(.counters) {
-  grid-template-areas: 'brand board' 'scores board' 'counters board' 'actions board' 'tools board';
+  grid-template-areas: 'brand board' 'mode board' 'scores board' 'counters board' 'actions board' 'tools board';
 }
 .brand {
   grid-area: brand;
@@ -57,7 +57,7 @@ h1 {
 }
 .spectrum {
   display: grid;
-  grid-template-columns: repeat(11, 1fr);
+
   gap: 1.3cqw;
   margin-top: 6cqw;
 }
@@ -214,12 +214,21 @@ button:enabled:active {
 .board:active {
   cursor: grabbing;
 }
+.board[data-size='3'] {
+  --side: 3;
+}
+.board[data-size='4'] {
+  --side: 4;
+}
+.board[data-size='5'] {
+  --side: 5;
+}
 .grid {
   position: relative;
   display: grid;
-  grid-template: repeat(4, 1fr) / repeat(4, 1fr);
+  grid-template: repeat(var(--side), 1fr) / repeat(var(--side), 1fr);
   height: 100%;
-  --gutter: 1.1cqw;
+  --gutter: calc(4.4cqw / var(--side));
 }
 .cell {
   margin: var(--gutter);
@@ -232,15 +241,15 @@ button:enabled:active {
 .slot {
   position: absolute;
   inset: 0 auto auto 0;
-  width: 25%;
-  height: 25%;
+  width: calc(100% / var(--side));
+  height: calc(100% / var(--side));
   padding: var(--gutter);
 }
 .tile {
   height: 100%;
   display: grid;
   place-items: center;
-  font-size: 11.4cqw;
+  font-size: calc(11.4cqw * 4 / var(--side));
   line-height: 1;
   letter-spacing: -0.035em;
   font-weight: 650;
@@ -248,19 +257,19 @@ button:enabled:active {
   background: #d8b6a4;
 }
 .tile[data-digits='2'] {
-  font-size: 10.2cqw;
+  font-size: calc(10.2cqw * 4 / var(--side));
 }
 .tile[data-digits='3'] {
-  font-size: 8.6cqw;
+  font-size: calc(8.6cqw * 4 / var(--side));
 }
 .tile[data-digits='4'] {
-  font-size: 7.3cqw;
+  font-size: calc(7.3cqw * 4 / var(--side));
 }
 .tile[data-digits='5'] {
-  font-size: 6.1cqw;
+  font-size: calc(6.1cqw * 4 / var(--side));
 }
 .tile[data-digits='6'] {
-  font-size: 5.2cqw;
+  font-size: calc(5.2cqw * 4 / var(--side));
 }
 
 [data-color='2'] {
@@ -430,12 +439,12 @@ dialog::backdrop {
     width: var(--size);
     grid-template-columns: 36% 56%;
 
-    grid-template-areas: 'brand scores' 'board board' 'actions actions' 'tools tools';
+    grid-template-areas: 'brand scores' 'mode mode' 'board board' 'actions actions' 'tools tools';
     row-gap: clamp(16px, 3svh, 28px);
   }
   main:has(.counters) {
     --size: min(90vw, 488px, calc(100svh - 260px));
-    grid-template-areas: 'brand scores' 'counters counters' 'board board' 'actions actions' 'tools tools';
+    grid-template-areas: 'brand scores' 'mode counters' 'board board' 'actions actions' 'tools tools';
     row-gap: clamp(10px, 2.2svh, 22px);
   }
   .scores > div {
@@ -591,4 +600,87 @@ dialog::backdrop {
 .streaks b {
   color: var(--ink);
   font-weight: 600;
+}
+
+.mode-button {
+  grid-area: mode;
+  background: var(--board);
+  border-color: var(--line);
+  height: 44px;
+  padding: 0 14px;
+  font-size: 16px;
+}
+.mode-button svg:first-child,
+.mode-options svg:first-child {
+  color: var(--accent);
+}
+.mode-button small {
+  margin-left: auto;
+  color: var(--muted);
+  font-weight: 500;
+}
+.mode-button svg:last-child {
+  width: 16px;
+  color: var(--muted);
+}
+.mode-options {
+  display: grid;
+  gap: 10px;
+}
+.mode-options button {
+  height: auto;
+  display: grid;
+  grid-template-columns: 24px 1fr 18px;
+  gap: 12px;
+  text-align: left;
+  padding: 14px;
+  font-size: 17px;
+}
+.mode-options small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.mode-options button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #272b1e;
+}
+.countdown,
+.urgent {
+  font-weight: 700;
+  color: var(--accent);
+}
+.urgent {
+  color: #ff8f67;
+}
+@media (max-width: 760px) and (orientation: portrait), (max-aspect-ratio: 4/5) {
+  main:has(.counters) .mode-button {
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 14px;
+    height: 40px;
+  }
+  main:has(.counters) .mode-button small {
+    display: none;
+  }
+  .mode-button svg {
+    width: 16px;
+  }
+  .counters {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .mode-button {
+    height: 32px;
+    font-size: 14px;
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .mode-button svg {
+    width: 16px;
+  }
 }

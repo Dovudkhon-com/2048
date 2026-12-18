@@ -1,4 +1,5 @@
 import type { Game } from './game'
+import { modes, type Mode } from './modes'
 
 export function highestTile(game: Game) {
   return Math.max(...game.tiles.map((t) => t.value))
@@ -71,13 +72,14 @@ export function restoreTracking(data: Tracking | undefined, game: Game): Trackin
 
 // Include the live board on demand. Only starting a new game archives it,
 // so undo, reload and continuing after a win cannot double-count a game.
-export function totals({ archived, wonAt }: Tracking, game: Game): Records {
+export function totals({ archived, wonAt }: Tracking, game: Game, mode: Mode = 'classic'): Records {
+  const { target } = modes[mode]
   const moves = moveCount(game)
   if (!moves) return archived
   const highest = highestTile(game)
   return {
     games: archived.games + 1,
-    wins: archived.wins + Number(highest >= 2048),
+    wins: archived.wins + Number(target !== null && highest >= target),
     moves: archived.moves + moves,
     points: archived.points + game.score,
     highest: Math.max(archived.highest, highest),
@@ -90,8 +92,10 @@ export function trackMove(
   next: Game,
   elapsedMs: number,
   day: number,
+  mode: Mode = 'classic',
 ): Tracking {
-  const won = tracking.timed && highestTile(next) >= 2048
+  const { target } = modes[mode]
+  const won = target !== null && tracking.timed && highestTile(next) >= target
   return {
     ...tracking,
     elapsedMs,

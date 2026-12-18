@@ -1,27 +1,35 @@
 import { activitySummary, duration, localDay, totals, type Tracking } from './stats'
+import { modes, type Mode } from './modes'
 import type { Game } from './game'
 
 export function Statistics({
+  mode,
   game,
   tracking,
   best,
 }: {
+  mode: Mode
   game: Game
   tracking: Tracking
   best: number
 }) {
-  const { games, wins, moves, points, highest, fastest } = totals(tracking, game)
+  const { games, wins, moves, points, highest, fastest } = totals(tracking, game, mode)
   const { current, longest, calendar } = activitySummary(tracking.days, localDay())
   const activeDays = calendar.filter((d) => d.moves).length
+  const { target, name } = modes[mode]
   const metrics = [
     ['Games played', games],
-    ['Games won', wins],
-    ['Win rate', games ? Math.round((100 * wins) / games) + '%' : '—'],
+    ...(target
+      ? [
+          ['Games won', wins],
+          ['Win rate', games ? Math.round((100 * wins) / games) + '%' : '—'],
+        ]
+      : []),
     ['Total moves', moves],
     ['Highest tile', highest || '—'],
     ['Best score', best],
     ['Avg. score', games ? Math.round(points / games) : '—'],
-    ['Fastest 2048', fastest === null ? '—' : duration(fastest)],
+    ...(target ? [[`Fastest ${target}`, fastest === null ? '—' : duration(fastest)]] : []),
   ] as const
 
   return (
@@ -36,7 +44,7 @@ export function Statistics({
       </dl>
       <section className="activity" aria-label="Play activity">
         <h3>
-          Last 12 weeks{' '}
+          All modes · 12 weeks{' '}
           <span>
             {activeDays} active {activeDays === 1 ? 'day' : 'days'}
           </span>
@@ -69,7 +77,9 @@ export function Statistics({
           </span>
         </div>
       </section>
-      <small>Includes the current game after its first move. Saved on this browser.</small>
+      <small>
+        {name} records include the current game after its first move. Activity covers all modes.
+      </small>
     </>
   )
 }

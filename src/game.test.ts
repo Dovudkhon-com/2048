@@ -57,3 +57,48 @@ test('announces 2048 once', () => {
   expect(outcome(game)).toBe('win')
   expect(outcome({ ...game, continued: true })).toBeNull()
 })
+
+test.each([
+  ['mini', 3],
+  ['zen', 5],
+] as const)('%s uses every row and column for moves, spawns and losses', (mode, size) => {
+  const last = size ** 2 - 1
+  expect(newGame(() => 0.999, mode).tiles.map((tile) => tile.pos)).toEqual([last, last - 1])
+  const cells = Array<number>(size ** 2).fill(0)
+  cells[size - 1] = cells[last] = 2
+  const rightEdge = board(...cells)
+  expect(move(rightEdge, 'down', () => 0, mode)!.game.tiles[0]).toMatchObject({
+    pos: last,
+    value: 4,
+  })
+  expect(move(rightEdge, 'up', () => 0, mode)!.game.tiles[0]).toMatchObject({
+    pos: size - 1,
+    value: 4,
+  })
+  cells[size - 1] = 0
+  cells[last - size + 1] = 2
+  expect(move(board(...cells), 'left', () => 0, mode)!.game.tiles[0]).toMatchObject({
+    pos: last - size + 1,
+    value: 4,
+  })
+  expect(move(board(...cells), 'right', () => 0, mode)!.game.tiles[0]).toMatchObject({
+    pos: last,
+    value: 4,
+  })
+  const full: number[] = cells.map((_, i) => (i % 2 ? 4 : 2))
+  // Equal values across row boundaries are not neighbors.
+  full[size] = 16
+  full[size - 1] = 16
+  expect(outcome(board(...full), mode)).toBe('loss')
+  full[last] = full[last - 1]
+  expect(outcome(board(...full), mode)).toBeNull()
+})
+
+test('Mini wins at 512, Zen at 2048, and Blitz continues past 2048', () => {
+  const mini = move(board(256, 256), 'right', () => 0, 'mini')!.game
+  expect(outcome(mini, 'mini')).toBe('win')
+  expect(outcome({ ...mini, continued: true }, 'mini')).toBeNull()
+  expect(outcome(mini, 'zen')).toBeNull()
+  expect(outcome(board(2048, 4), 'zen')).toBe('win')
+  expect(outcome(board(2048, 4), 'blitz')).toBeNull()
+})

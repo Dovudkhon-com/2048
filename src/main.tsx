@@ -3,6 +3,12 @@ import { createRoot } from 'react-dom/client'
 import { motion, useReducedMotion } from 'motion/react'
 import {
   ArrowRight,
+  Check,
+  ChevronDown,
+  Grid2X2,
+  Grid3X3,
+  Leaf,
+  Zap,
   CircleHelp,
   ChartNoAxesColumn,
   Timer,
@@ -20,7 +26,10 @@ import { slideMs, useSession } from './session'
 import type { Direction } from './game'
 import { duration, highestTile } from './stats'
 import { Statistics } from './Statistics'
+import { modes, modeIds, blitzMs } from './modes'
 import './style.css'
+
+const modeIcons = { classic: Grid2X2, mini: Grid3X3, zen: Leaf, blitz: Zap }
 
 const keys: Record<string, Direction> = {
   arrowleft: 'left',
@@ -39,9 +48,11 @@ function Board({ session }: { session: Session }) {
   const start = useRef<{ x: number; y: number } | null>(null)
   const { game, previous, sliding, reduced, enqueue } = session
   const tiles = sliding ?? game.tiles
+  const { size } = modes[session.mode]
   return (
     <section
       className="board"
+      data-size={size}
       aria-label="Game board"
       onPointerDown={(e) => {
         if (e.button !== 0 || !e.isPrimary) return
@@ -61,7 +72,7 @@ function Board({ session }: { session: Session }) {
       }}
     >
       <div className="grid">
-        {Array.from({ length: 16 }, (_, i) => (
+        {Array.from({ length: size ** 2 }, (_, i) => (
           <div className="cell" key={i} />
         ))}
         {tiles.map(({ id, pos, value }) => {
@@ -71,7 +82,7 @@ function Board({ session }: { session: Session }) {
               className="slot"
               key={id}
               initial={false}
-              animate={{ x: (pos % 4) * 100 + '%', y: Math.floor(pos / 4) * 100 + '%' }}
+              animate={{ x: (pos % size) * 100 + '%', y: Math.floor(pos / size) * 100 + '%' }}
               transition={{ duration: reduced ? 0 : slideMs / 1000, ease: [0.22, 0.68, 0.35, 1] }}
             >
               <motion.div
@@ -80,7 +91,7 @@ function Board({ session }: { session: Session }) {
                 data-value={value}
                 data-color={value}
                 data-pos={pos}
-                aria-label={`Row ${Math.floor(pos / 4) + 1}, column ${(pos % 4) + 1}, ${value}`}
+                aria-label={`Row ${Math.floor(pos / size) + 1}, column ${(pos % size) + 1}, ${value}`}
                 initial={
                   reduced
                     ? false
@@ -162,14 +173,26 @@ function Score({ label, value }: { label: string; value: number }) {
 
 function App() {
   const systemReduced = !!useReducedMotion()
-  const [panel, setPanel] = useState<'settings' | 'help' | 'restart' | 'stats' | null>(null)
+  const [panel, setPanel] = useState<'settings' | 'help' | 'restart' | 'stats' | 'modes' | null>(
+    null,
+  )
   const session = useSession(systemReduced, !!panel)
+  const { mode } = session
+  const { name, size, target } = modes[mode]
+  const steps = Math.log2(target ?? 2048)
+  const blitz = mode === 'blitz'
+  const ModeIcon = modeIcons[mode]
   const highest = highestTile(session.game)
+  function openModes() {
+    session.pause()
+    setPanel('modes')
+  }
   const { previous, game, best, result, reduced, sound, toggleSound, reset, enqueue } = session
   const close = () => setPanel(null)
   const summary = session.tracking.showCounters && (
     <small>
-      {session.moves.toLocaleString()} moves · {duration(session.elapsed)}
+      {session.moves.toLocaleString()} {session.moves === 1 ? 'move' : 'moves'} ·{' '}
+      {duration(session.elapsed)}
     </small>
   )
   const restart = () => {
@@ -198,14 +221,15 @@ function App() {
           <div
             className="spectrum"
             role="progressbar"
-            aria-label="Progress to 2048"
+            aria-label={target ? `Progress to ${target}` : 'Tile milestones'}
+            style={{ gridTemplateColumns: `repeat(${steps},1fr)` }}
             aria-valuemin={0}
-            aria-valuemax={11}
-            aria-valuenow={Math.min(11, Math.log2(highest))}
-            aria-valuetext={`Highest tile ${highest} of 2048`}
+            aria-valuemax={steps}
+            aria-valuenow={Math.min(steps, Math.log2(highest))}
+            aria-valuetext={`Highest tile ${highest}`}
             title={`Highest tile · ${highest}`}
           >
-            {Array.from({ length: 11 }, (_, i) => (
+            {Array.from({ length: steps }, (_, i) => (
               <i
                 key={i}
                 data-color={2 ** (i + 1)}
@@ -214,28 +238,53 @@ function App() {
             ))}
           </div>
         </div>
+        <button
+          className="mode-button"
+          aria-label={`Game mode: ${name}`}
+          aria-haspopup="dialog"
+          onClick={openModes}
+        >
+          <ModeIcon />
+          <span>{name}</span>
+          <small>
+            {size}×{size}
+          </small>
+          <ChevronDown />
+        </button>
         <div className="scores">
           <Score label="Score" value={game.score} />
           <Score label="Best" value={best} />
         </div>
-        {session.tracking.showCounters && (
+        {(blitz || session.tracking.showCounters) && (
           <div className="counters">
-            <span role="timer" aria-label="Elapsed time">
+            <span
+              role="timer"
+              aria-label={blitz ? 'Time remaining' : 'Elapsed time'}
+              className={blitz ? (session.elapsed >= blitzMs - 10000 ? 'urgent' : 'countdown') : ''}
+            >
               <Timer aria-hidden="true" />
-              {duration(session.elapsed)}
+              {duration(
+                blitz
+                  ? Math.ceil(Math.max(0, blitzMs - session.elapsed) / 1000) * 1000
+                  : session.elapsed,
+              )}
             </span>
-            <span>
-              <Move aria-hidden="true" />
-              {session.moves.toLocaleString()} {session.moves === 1 ? 'move' : 'moves'}
-            </span>
+            {session.tracking.showCounters && (
+              <span>
+                <Move aria-hidden="true" />
+                {session.moves.toLocaleString()} {session.moves === 1 ? 'move' : 'moves'}
+              </span>
+            )}
           </div>
         )}
         <Board session={session} key={session.round} />
         <div className="actions">
-          <button disabled={!previous} onClick={() => reset(true)}>
-            <Undo2 />
-            Undo
-          </button>
+          {!blitz && (
+            <button disabled={!previous} onClick={() => reset(true)}>
+              <Undo2 />
+              Undo
+            </button>
+          )}
           <button
             className="primary"
             onClick={() => {
@@ -281,9 +330,36 @@ function App() {
           </button>
         </div>
       </main>
+      {panel === 'modes' && (
+        <Modal title="Game mode" close={close}>
+          <div className="mode-options">
+            {modeIds.map((id) => {
+              const Icon = modeIcons[id]
+              return (
+                <button
+                  key={id}
+                  aria-pressed={id === mode}
+                  onClick={() => {
+                    session.selectMode(id)
+                    close()
+                  }}
+                >
+                  <Icon />
+                  <span>
+                    {modes[id].name}
+                    <small>{modes[id].description}</small>
+                  </span>
+                  {id === mode && <Check />}
+                </button>
+              )
+            })}
+          </div>
+          <small>Switch anytime. Each mode saves its own board and records.</small>
+        </Modal>
+      )}
       {panel === 'stats' && (
-        <Modal title="Statistics" close={close}>
-          <Statistics game={game} tracking={session.tracking} best={best} />
+        <Modal title={`${name} statistics`} close={close}>
+          <Statistics mode={mode} game={game} tracking={session.tracking} best={best} />
         </Modal>
       )}
       {panel === 'help' && (
@@ -293,11 +369,13 @@ function App() {
             <span data-color="2">2</span> + <span data-color="2">2</span> <ArrowRight />{' '}
             <span data-color="4">4</span>
           </div>
+          <p>Matching tiles merge once per move. Each valid move adds a 2 or 4.</p>
           <p>
-            Matching tiles merge once per move. Each move adds a new 2 or 4. Reach{' '}
-            <strong>2048</strong> before you run out of moves!
+            <strong>{name}</strong> · {modes[mode].description}{' '}
+            {mode === 'zen' && 'Reach 2048 or keep playing as long as you like.'}
+            {blitz && ' The clock starts on your first move and pauses in menus or hidden tabs.'}
           </p>
-          <p>The strip under the title lights up as you reach each tile from 2 to 2048.</p>
+          <p>The strip under the title shows your highest tile up to {target ?? 2048}.</p>
           <button className="primary" onClick={close}>
             Got it
           </button>
@@ -326,6 +404,7 @@ function App() {
             Time and moves
             <i />
           </button>
+          {blitz && <small>The Blitz countdown is always visible.</small>}
           {systemReduced && <small>Motion is reduced by your device settings.</small>}
           <button className="primary" onClick={close}>
             Done
@@ -342,7 +421,7 @@ function App() {
         </Modal>
       )}
       {!panel && result === 'win' && (
-        <Modal title="You reached 2048!">
+        <Modal title={`You reached ${target}!`}>
           <Trophy className="prize" />
           <p>Score · {game.score.toLocaleString()}</p>
           {summary}
@@ -350,18 +429,21 @@ function App() {
             Keep playing
           </button>
           <button onClick={restart}>New Game</button>
+          <button onClick={openModes}>Switch mode</button>
         </Modal>
       )}
-      {!panel && result === 'loss' && (
-        <Modal title="Game over">
+      {!panel && (result === 'loss' || result === 'timeout') && (
+        <Modal title={result === 'timeout' ? 'Time’s up' : 'Game over'}>
           <p>
-            No moves left. You scored <strong>{game.score.toLocaleString()}</strong> points.
+            {result === 'loss' ? 'No moves left. ' : 'Blitz complete. '}You scored{' '}
+            <strong>{game.score.toLocaleString()}</strong> points.
           </p>
           {summary}
           <button className="primary" onClick={restart}>
             Try again
           </button>
-          {previous && (
+          <button onClick={openModes}>Switch mode</button>
+          {previous && !blitz && (
             <button onClick={() => reset(true)}>
               <Undo2 />
               Undo last move
